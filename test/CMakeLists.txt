@@ -29,6 +29,6 @@ function(libretro_physfs_add_test VFS_VERSION)
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endfunction()
 
-foreach(VFS_VERSION 1 2 3 4 5)
+foreach(VFS_VERSION 1 2 3)
     libretro_physfs_add_test(${VFS_VERSION})
 endforeach()

@@ -29,7 +29,7 @@ if (NOT TARGET physfs-static)
     FetchContent_Declare(
         physfs
         GIT_REPOSITORY https://github.com/icculus/physfs.git
-        GIT_TAG c30aa9086d4caf7548ee76655376aa7aa9098ffc
+        GIT_TAG 2bd74504f739155ee3ebd75f49147972c1427c4b
     )
     FetchContent_MakeAvailable(physfs)
 

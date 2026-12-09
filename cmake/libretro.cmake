@@ -5,6 +5,7 @@ if (NOT TARGET libretro)
     FetchContent_Declare(
         libretro-common
         URL https://github.com/libretro/libretro-common/archive/ae22debd425c33fe355ac2e51d9a140d7e8b3fa6.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
     FetchContent_GetProperties(libretro-common)
     if (NOT libretro-common_POPULATED)

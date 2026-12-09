@@ -31,7 +31,7 @@
 *
 *   CONFIGURATION:
 *       LIBRETRO_PHYSFS_VFS_VERSION
-*           The libretro VFS API version to provide, from 1 to 5. Defaults to 5. Lower it when
+*           The libretro VFS API version to provide, from 1 to 3. Defaults to 3. Lower it when
 *           the libretro.h in use is too old to have the newer retro_vfs_interface fields.
 *       LIBRETRO_PHYSFS_LIBRETRO_H
 *           The libretro header to include. Defaults to "libretro.h".
@@ -86,11 +86,11 @@
  * this when building against a libretro.h that predates the newer ones.
  */
 #ifndef LIBRETRO_PHYSFS_VFS_VERSION
-#define LIBRETRO_PHYSFS_VFS_VERSION 5
+#define LIBRETRO_PHYSFS_VFS_VERSION 3
 #endif
 
-#if LIBRETRO_PHYSFS_VFS_VERSION < 1 || LIBRETRO_PHYSFS_VFS_VERSION > 5
-    #error "LIBRETRO_PHYSFS_VFS_VERSION must be between 1 and 5"
+#if LIBRETRO_PHYSFS_VFS_VERSION < 1 || LIBRETRO_PHYSFS_VFS_VERSION > 3
+    #error "LIBRETRO_PHYSFS_VFS_VERSION must be between 1 and 3"
 #endif
 
 #ifdef __cplusplus
@@ -500,9 +500,6 @@ static int libretro_physfs_stat_flags(const PHYSFS_Stat* stat, int64_t* size) {
     if (stat->filetype == PHYSFS_FILETYPE_DIRECTORY) {
         flags |= RETRO_VFS_STAT_IS_DIRECTORY;
     }
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    flags |= RETRO_VFS_STAT_IS_READONLY;
-#endif
     return flags;
 }
 
@@ -626,77 +623,6 @@ static int RETRO_CALLCONV libretro_physfs_vfs_closedir(struct retro_vfs_dir_hand
 }
 #endif  // LIBRETRO_PHYSFS_VFS_VERSION >= 3
 
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
-static int RETRO_CALLCONV libretro_physfs_vfs_stat_64(const char* path, int64_t* size) {
-    PHYSFS_Stat stat;
-    return libretro_physfs_stat(path, &stat) ? libretro_physfs_stat_flags(&stat, size) : 0;
-}
-#endif  // LIBRETRO_PHYSFS_VFS_VERSION >= 4
-
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-static int RETRO_CALLCONV libretro_physfs_vfs_set_readonly(const char* path, int readonly) {
-    (void)path;
-    (void)readonly;
-    return libretro_physfs_read_only();
-}
-
-static int RETRO_CALLCONV libretro_physfs_vfs_get_mtime(const char* path, int64_t* mtime) {
-    // PhysFS reports -1 for a modification time that the archive doesn't keep.
-    PHYSFS_Stat stat;
-    if (!libretro_physfs_stat(path, &stat) || stat.modtime < 0) {
-        return -1;
-    }
-
-    if (mtime != NULL) {
-        *mtime = (int64_t)stat.modtime;
-    }
-
-    return 0;
-}
-
-static int RETRO_CALLCONV libretro_physfs_vfs_set_mtime(const char* path, int64_t mtime) {
-    (void)path;
-    (void)mtime;
-    return libretro_physfs_read_only();
-}
-
-static struct retro_vfs_copy_handle* RETRO_CALLCONV libretro_physfs_vfs_copy_begin(const char* src, const char* dst, unsigned flags) {
-    // There is nowhere to copy to, so no copy ever starts, and the other copy calls never get
-    // a handle to work with.
-    (void)src;
-    (void)dst;
-    (void)flags;
-    libretro_physfs_read_only();
-    return NULL;
-}
-
-static int RETRO_CALLCONV libretro_physfs_vfs_copy_step(struct retro_vfs_copy_handle* handle, int64_t max_bytes, int64_t* bytes_done, int64_t* bytes_total) {
-    (void)handle;
-    (void)max_bytes;
-    (void)bytes_done;
-    (void)bytes_total;
-    return RETRO_VFS_COPY_FAILED;
-}
-
-static int RETRO_CALLCONV libretro_physfs_vfs_copy_close(struct retro_vfs_copy_handle* handle) {
-    (void)handle;
-    return -1;
-}
-
-static int RETRO_CALLCONV libretro_physfs_vfs_dirent_stat(struct retro_vfs_dir_handle* dirstream, int64_t* size, int64_t* mtime) {
-    PHYSFS_Stat stat;
-    if (!libretro_physfs_dirent(dirstream, &stat)) {
-        return 0;
-    }
-
-    if (mtime != NULL) {
-        *mtime = (int64_t)stat.modtime;
-    }
-
-    return libretro_physfs_stat_flags(&stat, size);
-}
-#endif  // LIBRETRO_PHYSFS_VFS_VERSION >= 5
-
 LIBRETRO_PHYSFS_API struct retro_vfs_interface* libretro_physfs_vfs_interface(void) {
     // Static, so any field that a newer libretro.h adds beyond LIBRETRO_PHYSFS_VFS_VERSION is
     // NULL. It is filled in here rather than with an initializer, as that would have to name
@@ -727,18 +653,6 @@ LIBRETRO_PHYSFS_API struct retro_vfs_interface* libretro_physfs_vfs_interface(vo
     vfs.dirent_is_dir = libretro_physfs_vfs_dirent_is_dir;
     vfs.closedir = libretro_physfs_vfs_closedir;
 #endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
-    vfs.stat_64 = libretro_physfs_vfs_stat_64;
-#endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    vfs.set_readonly = libretro_physfs_vfs_set_readonly;
-    vfs.get_mtime = libretro_physfs_vfs_get_mtime;
-    vfs.set_mtime = libretro_physfs_vfs_set_mtime;
-    vfs.copy_begin = libretro_physfs_vfs_copy_begin;
-    vfs.copy_step = libretro_physfs_vfs_copy_step;
-    vfs.copy_close = libretro_physfs_vfs_copy_close;
-    vfs.dirent_stat = libretro_physfs_vfs_dirent_stat;
-#endif
 
     return &vfs;
 }
@@ -767,28 +681,6 @@ static libretro_physfs_mounted* libretro_physfs_mounts;
 // Whether PhysFS was initialized by libretro_physfs_load_game(), which makes it this library's
 // to deinitialize.
 static bool libretro_physfs_initialized;
-
-// The environment callback of the frontend, for libretro_physfs_environment() to pass on to.
-static retro_environment_t libretro_physfs_environ_cb;
-
-/**
- * The environment callback that PhysFS for libretro is given, in place of the frontend's.
- *
- * PhysFS takes the save directory as its user directory, and doesn't start without one. A
- * frontend doesn't have to have a save directory, so the current directory stands in for it.
- *
- * TODO: Remove this, and give PhysFS the frontend's callback directly, once PhysFS does the
- * same by itself. See https://github.com/icculus/physfs/pull/129
- */
-static bool RETRO_CALLCONV libretro_physfs_environment(unsigned cmd, void* data) {
-    bool result = libretro_physfs_environ_cb(cmd, data);
-    if (cmd == RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY && (!result || *(const char**)data == NULL)) {
-        *(const char**)data = ".";
-        return true;
-    }
-
-    return result;
-}
 
 /**
  * Frees the copy of the content's data, once PhysFS unmounts it.
@@ -917,8 +809,7 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     // to start without one, which is how it is told apart from PhysFS for any other platform.
     // The callback goes through an integer, as a function is not to be cast to a pointer to data.
     if (PHYSFS_isInit() == 0) {
-        libretro_physfs_environ_cb = environ_cb;
-        if (PHYSFS_init(NULL) == 0 && (environ_cb == NULL || PHYSFS_init((const char*)(uintptr_t)libretro_physfs_environment) == 0)) {
+        if (PHYSFS_init(NULL) == 0 && (environ_cb == NULL || PHYSFS_init((const char*)(uintptr_t)environ_cb) == 0)) {
             return false;
         }
         libretro_physfs_initialized = true;

@@ -177,24 +177,10 @@ static void test_interface_info(void) {
 #else
     CHECK(vfs->stat == NULL);
 #endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
-    CHECK(vfs->stat_64 != NULL);
-#else
-    CHECK(vfs->stat_64 == NULL);
-#endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    CHECK(vfs->set_readonly != NULL);
-    CHECK(vfs->get_mtime != NULL);
-    CHECK(vfs->set_mtime != NULL);
-    CHECK(vfs->copy_begin != NULL);
-    CHECK(vfs->copy_step != NULL);
-    CHECK(vfs->copy_close != NULL);
-    CHECK(vfs->dirent_stat != NULL);
-#else
-    CHECK(vfs->copy_begin == NULL);
-#endif
 
     // Anything newer than what is provided is left out, rather than pointing somewhere.
+    CHECK(vfs->stat_64 == NULL);
+    CHECK(vfs->copy_begin == NULL);
     CHECK(vfs->read_at == NULL);
     CHECK(vfs->write_at == NULL);
 }
@@ -221,32 +207,11 @@ static void check_directory(struct retro_vfs_interface* vfs, const char* path, b
         strcat(entries, name);
         strcat(entries, isDir ? "/\n" : "\n");
 
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-        // The entry is described the same way that its path is.
-        char entryPath[256];
-        int64_t size = -1;
-        int64_t entrySize = -1;
-        int64_t mtime = -1;
-        int64_t entryMtime = -1;
-        snprintf(entryPath, sizeof(entryPath), "%s/%s", path, name);
-        CHECK(vfs->dirent_stat(dir, &entrySize, &entryMtime) == vfs->stat_64(entryPath, &size));
-        CHECK(vfs->dirent_stat(dir, NULL, NULL) != 0);
-        CHECK(entrySize == size);
-
-        // The VFS of the frontend doesn't tell when a file was modified. An archive does.
-        if (vfs->get_mtime(entryPath, &mtime) == 0) {
-            CHECK(mtime > 0);
-        }
-        CHECK(entryMtime == mtime);
-#endif
     }
 
     // There is no entry once the last one was read, and it stays that way.
     CHECK(vfs->dirent_get_name(dir) == NULL);
     CHECK(vfs->dirent_is_dir(dir) == false);
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    CHECK(vfs->dirent_stat(dir, NULL, NULL) == 0);
-#endif
     CHECK(vfs->readdir(dir) == false);
     CHECK(vfs->closedir(dir) == 0);
 
@@ -393,8 +358,7 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
 
     // PhysFS can be initialized ahead of loading, to set it up some other way. It is then
     // left as it was, with only what was loaded unmounted.
-    // PhysFS for libretro is given the environment callback, and by itself needs a frontend
-    // that has a save directory.
+    // PhysFS for libretro is given the environment callback.
     CHECK(PHYSFS_init((const char*)(uintptr_t)environment_with_directories) != 0);
     CHECK(PHYSFS_mount("resources/sub", "mine", 1) != 0);
     CHECK(load_game(environment_with_directories, "resources/resources.zip") == true);
@@ -525,29 +489,14 @@ static void test_read_only(struct retro_vfs_interface* vfs) {
     CHECK(vfs->mkdir("./new") == -1);
     CHECK(PHYSFS_getLastErrorCode() == PHYSFS_ERR_READ_ONLY);
 #endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    CHECK(vfs->set_mtime("./hello.txt", 0) == -1);
-    CHECK(PHYSFS_getLastErrorCode() == PHYSFS_ERR_READ_ONLY);
-    CHECK(vfs->set_readonly("./hello.txt", 0) == -1);
-    CHECK(PHYSFS_getLastErrorCode() == PHYSFS_ERR_READ_ONLY);
-    CHECK(vfs->copy_begin("./hello.txt", "./copy.txt", RETRO_VFS_COPY_OVERWRITE) == NULL);
-    CHECK(PHYSFS_getLastErrorCode() == PHYSFS_ERR_READ_ONLY);
-    CHECK(vfs->copy_step(NULL, 0, NULL, NULL) == RETRO_VFS_COPY_FAILED);
-    CHECK(vfs->copy_close(NULL) == -1);
-#endif
 
     // The content is as it was.
     check_file(vfs, "./hello.txt", HELLO);
 }
 
 #if LIBRETRO_PHYSFS_VFS_VERSION >= 3
-// What every file and directory is reported as, where the newer VFS API can tell that nothing
-// can be written to.
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    #define STAT_VALID (RETRO_VFS_STAT_IS_VALID | RETRO_VFS_STAT_IS_READONLY)
-#else
-    #define STAT_VALID RETRO_VFS_STAT_IS_VALID
-#endif
+// What every file and directory is reported as.
+#define STAT_VALID RETRO_VFS_STAT_IS_VALID
 
 static void test_stat(struct retro_vfs_interface* vfs) {
     int32_t size = -1;
@@ -572,33 +521,7 @@ static void test_stat(struct retro_vfs_interface* vfs) {
     CHECK(vfs->stat("", NULL) == 0);
     CHECK(vfs->stat("..", NULL) == 0);
 
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
-    int64_t size64 = -1;
-    CHECK(vfs->stat_64("./sub/nested.txt", &size64) == STAT_VALID);
-    CHECK(size64 == 7);
-    CHECK(vfs->stat_64("./sub/nested.txt", NULL) == STAT_VALID);
-    CHECK(vfs->stat_64("./sub", &size64) == (STAT_VALID | RETRO_VFS_STAT_IS_DIRECTORY));
-    CHECK(size64 == 0);
-    CHECK(vfs->stat_64("./missing.txt", NULL) == 0);
-#endif
 
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    // The VFS of the frontend doesn't tell when a file was modified, which leaves the time
-    // alone. An archive does tell.
-    int64_t mtime = -1;
-    if (vfs->get_mtime("./hello.txt", &mtime) == 0) {
-        CHECK(mtime > 0);
-        CHECK(vfs->get_mtime("./hello.txt", NULL) == 0);
-    }
-    else {
-        CHECK(mtime == -1);
-    }
-
-    mtime = -1;
-    CHECK(vfs->get_mtime("./missing.txt", &mtime) == -1);
-    CHECK(mtime == -1);
-    CHECK(vfs->get_mtime(NULL, &mtime) == -1);
-#endif
 }
 
 static void test_directory(struct retro_vfs_interface* vfs) {
@@ -645,9 +568,6 @@ int main(void) {
 #if LIBRETRO_PHYSFS_VFS_VERSION >= 3
     test_stat(vfs);
     check_directory(vfs, "/", true, "hello.txt\nsub/\n");
-#endif
-#if LIBRETRO_PHYSFS_VFS_VERSION >= 5
-    CHECK(vfs->get_mtime("./hello.txt", NULL) == 0);
 #endif
     libretro_physfs_unload_game();
 

@@ -119,14 +119,14 @@ bool libretro_physfs_vfs_interface_info(struct retro_vfs_interface_info* info);
 
 ## The VFS interface
 
-It provides VFS API v1 to v5, read-only.
+It provides VFS API v1 to v3, read-only.
 
 | Calls | Behavior |
 | --- | --- |
 | `open`, `close`, `get_path`, `size`, `tell`, `seek`, `read` | Read a file. `open` only takes `RETRO_VFS_FILE_ACCESS_READ`. |
-| `stat`, `stat_64`, `get_mtime` | Describe a file or directory. `RETRO_VFS_STAT_IS_READONLY` is always set. PhysFS for libretro only knows the modification time of what is in an archive. |
-| `opendir`, `readdir`, `dirent_get_name`, `dirent_is_dir`, `dirent_stat`, `closedir` | List a directory. `.` and `..` are never listed. Without `include_hidden`, names with a leading `.` are left out. |
-| `write`, `truncate`, `remove`, `rename`, `mkdir`, `set_readonly`, `set_mtime`, `copy_begin` | Always fail, with `PHYSFS_ERR_READ_ONLY`. |
+| `stat` | Describe a file or directory. The size is 32-bit, so a file over 2 GB is reported as 2 GB. `size` on an open file gives the real one. |
+| `opendir`, `readdir`, `dirent_get_name`, `dirent_is_dir`, `closedir` | List a directory. `.` and `..` are never listed. Without `include_hidden`, names with a leading `.` are left out. |
+| `write`, `truncate`, `remove`, `rename`, `mkdir` | Always fail, with `PHYSFS_ERR_READ_ONLY`. |
 
 Paths are cleaned up into what PhysFS accepts: back slashes become forward slashes, leading and repeated slashes and `.` are dropped, and `..` is resolved. So `./sub/hello.txt`, `/sub//hello.txt` and `sub\hello.txt` all name the same file. A path that is empty, or climbs above the root of the content, is refused.
 
@@ -138,7 +138,7 @@ Define these before including `libretro_physfs.h` to change how it behaves.
 
 | Define | Default | Description |
 | --- | --- | --- |
-| `LIBRETRO_PHYSFS_VFS_VERSION` | `5` | The VFS API version to provide, from `1` to `5`. `libretro.h` has no version macro, so lower this when building against one that is too old to have the newer `retro_vfs_interface` fields. |
+| `LIBRETRO_PHYSFS_VFS_VERSION` | `3` | The VFS API version to provide, from `1` to `3`. `libretro.h` has no version macro, so lower this when building against one that is too old to have the newer `retro_vfs_interface` fields. |
 | `LIBRETRO_PHYSFS_LIBRETRO_H` | `"libretro.h"` | The libretro header to include. |
 | `LIBRETRO_PHYSFS_PHYSFS_H` | `"physfs.h"` | The PhysFS header that the implementation includes. |
 | `LIBRETRO_PHYSFS_API` | empty | Prefix for the function declarations and definitions, such as `static`. |
@@ -153,10 +153,8 @@ PhysFS has a libretro platform, which reads and writes every file through the VF
 
 `libretro_physfs_load_game()` hands the environment callback to PhysFS when it is built that way, so there is nothing else to set up. It then needs:
 
-- An environment callback, rather than `NULL`.
-- A frontend with VFS API v3.
-
-Loading fails without those. PhysFS takes the save directory of the frontend as its user directory. Where the frontend has none, the current directory stands in for it. PhysFS for any other platform works as well, and opens paths with the file functions of the system.
+- An environment callback
+- A frontend with VFS API v3
 
 ## CMake
 
