@@ -1,0 +1,42 @@
+# physfs
+
+if (NOT TARGET physfs-static)
+    # You can change these to support other formats
+    set(PHYSFS_ARCHIVE_ZIP ON CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_7Z OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_GRP OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_WAD OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_HOG OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_MVL OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_QPAK OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_SLB OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_ISO9660 OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_VDF OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_CSM OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_LECARCHIVES OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_POD OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_ARCHIVE_ROFS OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_TARGETNAME_UNINSTALL "physfs_uninstall" CACHE STRING "" FORCE)
+
+    # library options
+    set(PHYSFS_BUILD_STATIC ON CACHE BOOL "" FORCE)
+    set(PHYSFS_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_BUILD_TEST OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(PHYSFS_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+
+    include(FetchContent)
+    FetchContent_Declare(
+        physfs
+        GIT_REPOSITORY https://github.com/icculus/physfs.git
+        GIT_TAG c30aa9086d4caf7548ee76655376aa7aa9098ffc
+    )
+    FetchContent_MakeAvailable(physfs)
+
+    # Build PhysFS for its libretro platform, which reads and writes files through the VFS.
+    find_package(Threads REQUIRED)
+    target_compile_definitions(physfs-static PRIVATE __LIBRETRO__)
+    target_sources(physfs-static PRIVATE ${LIBRETRO_COMMON_DIR}/rthreads/rthreads.c)
+    target_include_directories(physfs-static PRIVATE ${LIBRETRO_COMMON_DIR}/include)
+    target_link_libraries(physfs-static PRIVATE Threads::Threads)
+endif()

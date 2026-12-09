@@ -1,0 +1,1 @@
+Hello from PhysFS, read through the libretro VFS API!
