@@ -421,6 +421,27 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     libretro_physfs_unload_game();
     game_info_ext = NULL;
 
+    // Content can be loaded from its path or its data without a retro_game_info, which leaves
+    // out retro_get_system_info(), whatever it says.
+    archive = fopen("resources/resources.zip", "rb");
+    CHECK(fread(data, 1, 65536, archive) == game.size);
+    fclose(archive);
+    need_fullpath = true;
+    CHECK(libretro_physfs_load_content(environment, NULL, NULL, 0) == false);
+    CHECK(libretro_physfs_load_content(environment, "", data, 0) == false);
+    CHECK(PHYSFS_isInit() == 0);
+    CHECK(libretro_physfs_load_content(environment, NULL, data, game.size) == true);
+    memset(data, 0, game.size);
+    check_file(vfs, "./sub/nested.txt", "nested\n");
+    libretro_physfs_unload_game();
+    need_fullpath = false;
+    CHECK(libretro_physfs_load_content(environment, "resources/resources.zip", NULL, 0) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+    CHECK(libretro_physfs_load_content(environment, "resources/sub/nested.txt", data, game.size) == true);
+    check_file(vfs, "./nested.txt", "nested\n");
+    libretro_physfs_unload_game();
+
     free(data);
     need_fullpath = true;
 

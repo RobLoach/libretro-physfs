@@ -143,6 +143,26 @@ extern "C" {
 LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game);
 
 /**
+ * Mounts content as the root of the PhysFS tree, from its path or its data.
+ *
+ * Does what libretro_physfs_load_game() does, for when it isn't the core's own retro_load_game()
+ * that has the content at hand, such as from a framework that wraps it. The data, when there is
+ * any, is tried first, and copied. Unload it with libretro_physfs_unload_game().
+ *
+ * @param environ_cb The environment callback, as with libretro_physfs_load_game().
+ * @param path The path of the content. NULL when there is only data.
+ * @param data The data of the content, as the frontend loaded it. NULL when there is only a path.
+ * @param size The size of the data.
+ *
+ * @return True when the content was mounted. False otherwise, which leaves things as they are
+ *         after libretro_physfs_unload_game().
+ *
+ * @see libretro_physfs_load_game()
+ * @see libretro_physfs_unload_game()
+ */
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size);
+
+/**
  * Unmounts everything that libretro_physfs_load_game() mounted.
  *
  * PhysFS is deinitialized when it was libretro_physfs_load_game() that initialized it, and is
@@ -830,25 +850,15 @@ static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const 
     return false;
 }
 
-LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game) {
-    if (game == NULL) {
-        return false;
-    }
-
-    // The frontend only gives data when the core doesn't ask for the full path, and is free to
-    // leave anything at all in its place when it does. When the frontend can't tell which, the
-    // core is the one that knows.
-    bool needFullpath;
-    bool persistentData = false;
-    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath, &persistentData)) {
-        struct retro_system_info system;
-        memset(&system, 0, sizeof(system));
-        retro_get_system_info(&system);
-        needFullpath = system.need_fullpath;
-    }
-
-    bool hasPath = game->path != NULL && game->path[0] != '\0';
-    bool hasData = !needFullpath && game->data != NULL && game->size > 0;
+/**
+ * Mounts content as the root of the PhysFS tree, along with the directories of the frontend.
+ *
+ * @param data The data of the content, NULL to only mount the path.
+ * @param persistent Whether the frontend keeps the data around until the content is unloaded.
+ */
+static bool libretro_physfs_load(retro_environment_t environ_cb, const char* path, const void* data, size_t size, bool persistent) {
+    bool hasPath = path != NULL && path[0] != '\0';
+    bool hasData = data != NULL && size > 0;
     if (!hasPath && !hasData) {
         return false;
     }
@@ -867,9 +877,9 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     // The data may be an archive, which goes by the path for PhysFS to tell what kind of
     // archive it is. PhysFS mounts archives and directories from the path. What is left is a
     // file that isn't an archive.
-    if (!(hasData && libretro_physfs_mount_data(game->data, game->size, hasPath ? game->path : "content", persistentData))
-            && !(hasPath && libretro_physfs_mount(game->path, NULL, NULL, 0, NULL))
-            && !(hasPath && libretro_physfs_mount_directory_of(game->path))) {
+    if (!(hasData && libretro_physfs_mount_data(data, size, hasPath ? path : "content", persistent))
+            && !(hasPath && libretro_physfs_mount(path, NULL, NULL, 0, NULL))
+            && !(hasPath && libretro_physfs_mount_directory_of(path))) {
         libretro_physfs_unload_game();
         return false;
     }
@@ -897,6 +907,30 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     }
 
     return true;
+}
+
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game) {
+    if (game == NULL) {
+        return false;
+    }
+
+    // The frontend only gives data when the core doesn't ask for the full path, and is free to
+    // leave anything at all in its place when it does. When the frontend can't tell which, the
+    // core is the one that knows.
+    bool needFullpath;
+    bool persistentData = false;
+    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath, &persistentData)) {
+        struct retro_system_info system;
+        memset(&system, 0, sizeof(system));
+        retro_get_system_info(&system);
+        needFullpath = system.need_fullpath;
+    }
+
+    return libretro_physfs_load(environ_cb, game->path, needFullpath ? NULL : game->data, game->size, persistentData);
+}
+
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size) {
+    return libretro_physfs_load(environ_cb, path, data, size, false);
 }
 
 LIBRETRO_PHYSFS_API void libretro_physfs_unload_game(void) {
