@@ -5,11 +5,10 @@ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/resources/ DESTINATION ${CMAKE_CURRENT_BIN
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/resources/hello.txt DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
 # Builds the tests against a version of the VFS API, as LIBRETRO_PHYSFS_VFS_VERSION leaves out
-# everything that is newer.
-function(libretro_physfs_add_test VFS_VERSION)
-    set(TEST_NAME libretro_physfs_test_v${VFS_VERSION})
+# everything that is newer, along with any other definitions.
+function(libretro_physfs_add_test TEST_NAME VFS_VERSION)
     add_executable(${TEST_NAME} libretro_physfs_test.c)
-    target_compile_definitions(${TEST_NAME} PRIVATE LIBRETRO_PHYSFS_VFS_VERSION=${VFS_VERSION})
+    target_compile_definitions(${TEST_NAME} PRIVATE LIBRETRO_PHYSFS_VFS_VERSION=${VFS_VERSION} ${ARGN})
     target_link_libraries(${TEST_NAME} PUBLIC
         libretro_physfs
         libretro-vfs
@@ -30,5 +29,13 @@ function(libretro_physfs_add_test VFS_VERSION)
 endfunction()
 
 foreach(VFS_VERSION 1 2 3)
-    libretro_physfs_add_test(${VFS_VERSION})
+    libretro_physfs_add_test(libretro_physfs_test_v${VFS_VERSION} ${VFS_VERSION})
 endforeach()
+
+# The directories of the frontend, and of the core, mounted elsewhere.
+libretro_physfs_add_test(libretro_physfs_test_mount_points 3
+    LIBRETRO_PHYSFS_TEST_MOUNT_POINTS
+    LIBRETRO_PHYSFS_SAVE_DIRECTORY="libretro/saves"
+    LIBRETRO_PHYSFS_SYSTEM_DIRECTORY=NULL
+    LIBRETRO_PHYSFS_CORE_DIRECTORY="libretro/core"
+)
