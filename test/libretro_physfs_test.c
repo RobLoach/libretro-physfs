@@ -19,6 +19,14 @@
 } while (0)
 
 #define HELLO "Hello from PhysFS!\n"
+
+// What the root of an archive has, along with the directories of the frontend, as mounted by
+// default, or at the mount points that the test is built with.
+#ifdef LIBRETRO_PHYSFS_TEST_MOUNT_POINTS
+    #define ROOT_WITH_DIRECTORIES "hello.txt\nlibretro/\nsub/\n"
+#else
+    #define ROOT_WITH_DIRECTORIES "hello.txt\nsaves/\nsub/\n"
+#endif
 #define HELLO_SIZE ((int64_t)(sizeof(HELLO) - 1))
 
 /**
@@ -76,7 +84,8 @@ static bool RETRO_CALLCONV environment_with_null_directory(unsigned cmd, void* d
 
 /**
  * The environment callback of a frontend that has directories. Its save directory is there,
- * its system directory isn't, and it has no core assets or playlist directory.
+ * its system directory isn't, and it has no core assets or playlist directory. The core is in
+ * resources/sub.
  */
 static bool RETRO_CALLCONV environment_with_directories(unsigned cmd, void* data) {
     switch (cmd) {
@@ -88,6 +97,9 @@ static bool RETRO_CALLCONV environment_with_directories(unsigned cmd, void* data
             return true;
         case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
             *(const char**)data = NULL;
+            return true;
+        case RETRO_ENVIRONMENT_GET_LIBRETRO_PATH:
+            *(const char**)data = "resources/sub/core_libretro.so";
             return true;
         default:
             return environment(cmd, data);
@@ -264,7 +276,7 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     // A frontend doesn't have to have a save directory, however it says so.
     CHECK(load_game(environment_with_null_directory, "resources/resources.zip") == true);
     check_file(vfs, "./hello.txt", HELLO);
-    CHECK(PHYSFS_exists("saves") == 0);
+    CHECK(PHYSFS_exists(LIBRETRO_PHYSFS_SAVE_DIRECTORY) == 0);
     libretro_physfs_unload_game();
 
     // PhysFS for libretro doesn't start without an environment callback.
@@ -296,16 +308,19 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     CHECK(load_game(environment_with_directories, "resources/resources.zip") == true);
     check_file(vfs, "./hello.txt", HELLO);
     check_file(vfs, "./sub/nested.txt", "nested\n");
-    check_file(vfs, "./saves/nested.txt", "nested\n");
+    check_file(vfs, "./" LIBRETRO_PHYSFS_SAVE_DIRECTORY "/nested.txt", "nested\n");
+#ifdef LIBRETRO_PHYSFS_TEST_MOUNT_POINTS
+    check_file(vfs, "./" LIBRETRO_PHYSFS_CORE_DIRECTORY "/nested.txt", "nested\n");
+#endif
 #if LIBRETRO_PHYSFS_VFS_VERSION >= 3
-    check_directory(vfs, "/", false, "hello.txt\nsaves/\nsub/\n");
-    check_directory(vfs, "./saves", false, "nested.txt\n");
+    check_directory(vfs, "/", false, ROOT_WITH_DIRECTORIES);
+    check_directory(vfs, "./" LIBRETRO_PHYSFS_SAVE_DIRECTORY, false, "nested.txt\n");
 #endif
     libretro_physfs_unload_game();
 
     // The same goes for content that is a file, next to the directory that it is in.
     CHECK(load_game(environment_with_directories, "resources/hello.txt") == true);
-    check_file(vfs, "./saves/nested.txt", "nested\n");
+    check_file(vfs, "./" LIBRETRO_PHYSFS_SAVE_DIRECTORY "/nested.txt", "nested\n");
     check_file(vfs, "./sub/nested.txt", "nested\n");
     libretro_physfs_unload_game();
 
@@ -421,6 +436,27 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     libretro_physfs_unload_game();
     game_info_ext = NULL;
 
+    // Content can be loaded from its path or its data without a retro_game_info, which leaves
+    // out retro_get_system_info(), whatever it says.
+    archive = fopen("resources/resources.zip", "rb");
+    CHECK(fread(data, 1, 65536, archive) == game.size);
+    fclose(archive);
+    need_fullpath = true;
+    CHECK(libretro_physfs_load_content(environment, NULL, NULL, 0) == false);
+    CHECK(libretro_physfs_load_content(environment, "", data, 0) == false);
+    CHECK(PHYSFS_isInit() == 0);
+    CHECK(libretro_physfs_load_content(environment, NULL, data, game.size) == true);
+    memset(data, 0, game.size);
+    check_file(vfs, "./sub/nested.txt", "nested\n");
+    libretro_physfs_unload_game();
+    need_fullpath = false;
+    CHECK(libretro_physfs_load_content(environment, "resources/resources.zip", NULL, 0) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+    CHECK(libretro_physfs_load_content(environment, "resources/sub/nested.txt", data, game.size) == true);
+    check_file(vfs, "./nested.txt", "nested\n");
+    libretro_physfs_unload_game();
+
     free(data);
     need_fullpath = true;
 
@@ -436,7 +472,7 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     CHECK(PHYSFS_isInit() != 0);
     check_file(vfs, "./mine/nested.txt", "nested\n");
     CHECK(PHYSFS_exists("hello.txt") == 0);
-    CHECK(PHYSFS_exists("saves") == 0);
+    CHECK(PHYSFS_exists(LIBRETRO_PHYSFS_SAVE_DIRECTORY) == 0);
 
     // The same goes for a load that fails, and for content that was mounted ahead of loading.
     CHECK(load_game(environment, "resources/missing.zip") == false);

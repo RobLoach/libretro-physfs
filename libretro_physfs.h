@@ -41,6 +41,11 @@
 *           Prefix for the function declarations and definitions, such as `static`.
 *       LIBRETRO_PHYSFS_MALLOC(size), LIBRETRO_PHYSFS_FREE(pointer)
 *           The allocator. Defaults to malloc() and free().
+*       LIBRETRO_PHYSFS_SAVE_DIRECTORY, LIBRETRO_PHYSFS_SYSTEM_DIRECTORY,
+*       LIBRETRO_PHYSFS_ASSETS_DIRECTORY, LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY,
+*       LIBRETRO_PHYSFS_CORE_DIRECTORY
+*           Where the directories of the frontend, and the directory of the core, are mounted.
+*           Defaults to "saves", "system", "assets", "playlists", and NULL. NULL leaves one out.
 *
 *   LICENSE: zlib/libpng
 *
@@ -110,10 +115,11 @@ extern "C" {
  *   file and what is next to it can be read by name.
  *
  * The directories of the frontend are mounted next to the content, for those that it has:
- * - The save directory as "saves".
- * - The system directory as "system".
- * - The core assets directory as "assets".
- * - The playlist directory as "playlists".
+ * - The save directory as LIBRETRO_PHYSFS_SAVE_DIRECTORY, "saves" by default.
+ * - The system directory as LIBRETRO_PHYSFS_SYSTEM_DIRECTORY, "system" by default.
+ * - The core assets directory as LIBRETRO_PHYSFS_ASSETS_DIRECTORY, "assets" by default.
+ * - The playlist directory as LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY, "playlists" by default.
+ * - The directory that the core is in as LIBRETRO_PHYSFS_CORE_DIRECTORY, left out by default.
  *
  * What the frontend gives is up to the core's `need_fullpath`: the data of the content without
  * it, where the path may be missing, and the path with it, where the data is left alone. This
@@ -141,6 +147,26 @@ extern "C" {
  * @see libretro_physfs_vfs_interface()
  */
 LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game);
+
+/**
+ * Mounts content as the root of the PhysFS tree, from its path or its data.
+ *
+ * Does what libretro_physfs_load_game() does, for when it isn't the core's own retro_load_game()
+ * that has the content at hand, such as from a framework that wraps it. The data, when there is
+ * any, is tried first, and copied. Unload it with libretro_physfs_unload_game().
+ *
+ * @param environ_cb The environment callback, as with libretro_physfs_load_game().
+ * @param path The path of the content. NULL when there is only data.
+ * @param data The data of the content, as the frontend loaded it. NULL when there is only a path.
+ * @param size The size of the data.
+ *
+ * @return True when the content was mounted. False otherwise, which leaves things as they are
+ *         after libretro_physfs_unload_game().
+ *
+ * @see libretro_physfs_load_game()
+ * @see libretro_physfs_unload_game()
+ */
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size);
 
 /**
  * Unmounts everything that libretro_physfs_load_game() mounted.
@@ -216,6 +242,27 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_vfs_interface_info(struct retro_vfs_int
 
 #ifndef LIBRETRO_PHYSFS_FREE
     #define LIBRETRO_PHYSFS_FREE(pointer) free(pointer)
+#endif
+
+// Where the directories of the frontend are mounted. NULL leaves one out.
+#ifndef LIBRETRO_PHYSFS_SAVE_DIRECTORY
+    #define LIBRETRO_PHYSFS_SAVE_DIRECTORY "saves"
+#endif
+
+#ifndef LIBRETRO_PHYSFS_SYSTEM_DIRECTORY
+    #define LIBRETRO_PHYSFS_SYSTEM_DIRECTORY "system"
+#endif
+
+#ifndef LIBRETRO_PHYSFS_ASSETS_DIRECTORY
+    #define LIBRETRO_PHYSFS_ASSETS_DIRECTORY "assets"
+#endif
+
+#ifndef LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY
+    #define LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY "playlists"
+#endif
+
+#ifndef LIBRETRO_PHYSFS_CORE_DIRECTORY
+    #define LIBRETRO_PHYSFS_CORE_DIRECTORY NULL
 #endif
 
 #ifdef __cplusplus
@@ -764,23 +811,27 @@ static bool libretro_physfs_mount_data(const void* data, size_t size, const char
 }
 
 /**
- * Mounts the directory that a file is in as the root of the PhysFS tree.
+ * Gets the directory that a file is in.
+ *
+ * @param name Set to where the name of the file starts in the path.
+ *
+ * @return The directory, to be freed with LIBRETRO_PHYSFS_FREE(). NULL when out of memory.
  */
-static bool libretro_physfs_mount_directory_of(const char* path) {
+static char* libretro_physfs_directory_of(const char* path, const char** name) {
     // Find where the name of the file starts, which is after the last slash of either kind.
-    const char* name = path;
+    *name = path;
     for (const char* cursor = path; *cursor != '\0'; cursor++) {
         if (*cursor == '/' || *cursor == '\\') {
-            name = cursor + 1;
+            *name = cursor + 1;
         }
     }
 
     // The directory keeps its trailing slash, which is all there is to the root directory.
     // A path without a directory is in the current one.
-    size_t length = (size_t)(name - path);
+    size_t length = (size_t)(*name - path);
     char* directory = (char*)LIBRETRO_PHYSFS_MALLOC(length + 2);
     if (directory == NULL) {
-        return false;
+        return NULL;
     }
 
     memcpy(directory, path, length);
@@ -788,6 +839,19 @@ static bool libretro_physfs_mount_directory_of(const char* path) {
     if (length == 0) {
         directory[0] = '.';
         directory[1] = '\0';
+    }
+
+    return directory;
+}
+
+/**
+ * Mounts the directory that a file is in as the root of the PhysFS tree.
+ */
+static bool libretro_physfs_mount_directory_of(const char* path) {
+    const char* name;
+    char* directory = libretro_physfs_directory_of(path, &name);
+    if (directory == NULL) {
+        return false;
     }
 
     // The directory of a file that isn't there may well be, which doesn't make it the content.
@@ -830,25 +894,15 @@ static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const 
     return false;
 }
 
-LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game) {
-    if (game == NULL) {
-        return false;
-    }
-
-    // The frontend only gives data when the core doesn't ask for the full path, and is free to
-    // leave anything at all in its place when it does. When the frontend can't tell which, the
-    // core is the one that knows.
-    bool needFullpath;
-    bool persistentData = false;
-    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath, &persistentData)) {
-        struct retro_system_info system;
-        memset(&system, 0, sizeof(system));
-        retro_get_system_info(&system);
-        needFullpath = system.need_fullpath;
-    }
-
-    bool hasPath = game->path != NULL && game->path[0] != '\0';
-    bool hasData = !needFullpath && game->data != NULL && game->size > 0;
+/**
+ * Mounts content as the root of the PhysFS tree, along with the directories of the frontend.
+ *
+ * @param data The data of the content, NULL to only mount the path.
+ * @param persistent Whether the frontend keeps the data around until the content is unloaded.
+ */
+static bool libretro_physfs_load(retro_environment_t environ_cb, const char* path, const void* data, size_t size, bool persistent) {
+    bool hasPath = path != NULL && path[0] != '\0';
+    bool hasData = data != NULL && size > 0;
     if (!hasPath && !hasData) {
         return false;
     }
@@ -867,36 +921,75 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     // The data may be an archive, which goes by the path for PhysFS to tell what kind of
     // archive it is. PhysFS mounts archives and directories from the path. What is left is a
     // file that isn't an archive.
-    if (!(hasData && libretro_physfs_mount_data(game->data, game->size, hasPath ? game->path : "content", persistentData))
-            && !(hasPath && libretro_physfs_mount(game->path, NULL, NULL, 0, NULL))
-            && !(hasPath && libretro_physfs_mount_directory_of(game->path))) {
+    if (!(hasData && libretro_physfs_mount_data(data, size, hasPath ? path : "content", persistent))
+            && !(hasPath && libretro_physfs_mount(path, NULL, NULL, 0, NULL))
+            && !(hasPath && libretro_physfs_mount_directory_of(path))) {
         libretro_physfs_unload_game();
         return false;
     }
 
     // The directories of the frontend each get a directory of their own next to the content.
     // They are appended, so the content comes first where it has a directory of the same name.
-    // A frontend doesn't have to have any of them, so one that is missing is left out.
+    // A frontend doesn't have to have any of them, so one that is missing is left out, as is one
+    // without a mount point. The path of the core is a file, so it is the directory it is in.
     static const struct {
         unsigned command;
         const char* mountPoint;
+        bool isFile;
     } directories[] = {
-        { RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, "saves" },
-        { RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, "system" },
-        { RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, "assets" },
+        { RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, LIBRETRO_PHYSFS_SAVE_DIRECTORY, false },
+        { RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, LIBRETRO_PHYSFS_SYSTEM_DIRECTORY, false },
+        { RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, LIBRETRO_PHYSFS_ASSETS_DIRECTORY, false },
 #ifdef RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY
-        { RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY, "playlists" },
+        { RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY, LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY, false },
 #endif
+        { RETRO_ENVIRONMENT_GET_LIBRETRO_PATH, LIBRETRO_PHYSFS_CORE_DIRECTORY, true },
     };
 
     for (size_t i = 0; environ_cb != NULL && i < sizeof(directories) / sizeof(directories[0]); i++) {
         const char* directory = NULL;
-        if (environ_cb(directories[i].command, &directory) && directory != NULL && directory[0] != '\0') {
+        if (directories[i].mountPoint == NULL || !environ_cb(directories[i].command, &directory) || directory == NULL || directory[0] == '\0') {
+            continue;
+        }
+
+        if (!directories[i].isFile) {
             libretro_physfs_mount(directory, directories[i].mountPoint, NULL, 0, NULL);
+            continue;
+        }
+
+        const char* name;
+        char* parent = libretro_physfs_directory_of(directory, &name);
+        if (parent != NULL) {
+            libretro_physfs_mount(parent, directories[i].mountPoint, NULL, 0, NULL);
+            LIBRETRO_PHYSFS_FREE(parent);
         }
     }
 
     return true;
+}
+
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game) {
+    if (game == NULL) {
+        return false;
+    }
+
+    // The frontend only gives data when the core doesn't ask for the full path, and is free to
+    // leave anything at all in its place when it does. When the frontend can't tell which, the
+    // core is the one that knows.
+    bool needFullpath;
+    bool persistentData = false;
+    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath, &persistentData)) {
+        struct retro_system_info system;
+        memset(&system, 0, sizeof(system));
+        retro_get_system_info(&system);
+        needFullpath = system.need_fullpath;
+    }
+
+    return libretro_physfs_load(environ_cb, game->path, needFullpath ? NULL : game->data, game->size, persistentData);
+}
+
+LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size) {
+    return libretro_physfs_load(environ_cb, path, data, size, false);
 }
 
 LIBRETRO_PHYSFS_API void libretro_physfs_unload_game(void) {

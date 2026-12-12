@@ -82,6 +82,16 @@ What the frontend gives is up to the core's `need_fullpath`. `libretro_physfs_lo
 
 `libretro_physfs_load_game()` initializes PhysFS, and `libretro_physfs_unload_game()` deinitializes it. To set PhysFS up some other way, call `PHYSFS_init()` ahead of loading. Unloading then only unmounts what loading mounted, and leaves PhysFS for the core to deinitialize.
 
+### Without retro_load_game()
+
+When something else has the content at hand, such as a framework that wraps `retro_load_game()`, mount it from its path or its data with `libretro_physfs_load_content()`. It does the same as `libretro_physfs_load_game()`, trying the data first, and copying it.
+
+``` c
+if (!libretro_physfs_load_content(environ_cb, path, data, size)) {
+    return false;
+}
+```
+
 ### Directories
 
 The directories of the frontend are mounted next to the content, for those that it has. They come after the content in the search path, so the content wins where it has a directory of the same name.
@@ -92,6 +102,9 @@ The directories of the frontend are mounted next to the content, for those that 
 | System directory (`RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY`) | `/system` |
 | Core assets directory (`RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY`) | `/assets` |
 | Playlist directory (`RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY`) | `/playlists` |
+| Directory that the core is in (`RETRO_ENVIRONMENT_GET_LIBRETRO_PATH`) | Left out |
+
+Change where they are mounted with the [configuration](#configuration) defines, such as `#define LIBRETRO_PHYSFS_SAVE_DIRECTORY "libretro/saves"`, or leave one out with `NULL`.
 
 They are mounted for reading, like everything else. To write a save, use the path from `RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY` directly, or set it as the PhysFS write directory with `PHYSFS_setWriteDir()`.
 
@@ -112,6 +125,7 @@ if (libretro_physfs_vfs_interface_info(&info)) {
 
 ``` c
 bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game);
+bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size);
 void libretro_physfs_unload_game(void);
 struct retro_vfs_interface* libretro_physfs_vfs_interface(void);
 bool libretro_physfs_vfs_interface_info(struct retro_vfs_interface_info* info);
@@ -144,6 +158,11 @@ Define these before including `libretro_physfs.h` to change how it behaves.
 | `LIBRETRO_PHYSFS_API` | empty | Prefix for the function declarations and definitions, such as `static`. |
 | `LIBRETRO_PHYSFS_MALLOC(size)` | `malloc(size)` | Allocates memory. |
 | `LIBRETRO_PHYSFS_FREE(pointer)` | `free(pointer)` | Frees memory. |
+| `LIBRETRO_PHYSFS_SAVE_DIRECTORY` | `"saves"` | Where the save directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_SYSTEM_DIRECTORY` | `"system"` | Where the system directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_ASSETS_DIRECTORY` | `"assets"` | Where the core assets directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY` | `"playlists"` | Where the playlist directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_CORE_DIRECTORY` | `NULL` | Where the directory that the core is in is mounted. `NULL` leaves it out. |
 
 Which archives can be mounted is up to how PhysFS is built. A file is only treated as a plain file when none of its archivers accept it, and some of them accept nearly anything, so build PhysFS with just the formats that the core loads.
 
