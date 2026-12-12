@@ -102,6 +102,9 @@ The directories of the frontend are mounted next to the content, for those that 
 | System directory (`RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY`) | `/system` |
 | Core assets directory (`RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY`) | `/assets` |
 | Playlist directory (`RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY`) | `/playlists` |
+| Directory that the core is in (`RETRO_ENVIRONMENT_GET_LIBRETRO_PATH`) | Left out |
+
+Change where they are mounted with the [configuration](#configuration) defines, such as `#define LIBRETRO_PHYSFS_SAVE_DIRECTORY "libretro/saves"`, or leave one out with `NULL`.
 
 They are mounted for reading, like everything else. To write a save, use the path from `RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY` directly, or set it as the PhysFS write directory with `PHYSFS_setWriteDir()`.
 
@@ -155,6 +158,11 @@ Define these before including `libretro_physfs.h` to change how it behaves.
 | `LIBRETRO_PHYSFS_API` | empty | Prefix for the function declarations and definitions, such as `static`. |
 | `LIBRETRO_PHYSFS_MALLOC(size)` | `malloc(size)` | Allocates memory. |
 | `LIBRETRO_PHYSFS_FREE(pointer)` | `free(pointer)` | Frees memory. |
+| `LIBRETRO_PHYSFS_SAVE_DIRECTORY` | `"saves"` | Where the save directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_SYSTEM_DIRECTORY` | `"system"` | Where the system directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_ASSETS_DIRECTORY` | `"assets"` | Where the core assets directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_PLAYLIST_DIRECTORY` | `"playlists"` | Where the playlist directory is mounted. `NULL` leaves it out. |
+| `LIBRETRO_PHYSFS_CORE_DIRECTORY` | `NULL` | Where the directory that the core is in is mounted. `NULL` leaves it out. |
 
 Which archives can be mounted is up to how PhysFS is built. A file is only treated as a plain file when none of its archivers accept it, and some of them accept nearly anything, so build PhysFS with just the formats that the core loads.
 
