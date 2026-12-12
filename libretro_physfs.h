@@ -103,7 +103,8 @@ extern "C" {
  * Call it from retro_load_game(), or from retro_load_game_special() with one of its contents.
  * What gets mounted is the first of these that works:
  * - The data of the content, when it is an archive that PhysFS supports, such as a zip file.
- *   A copy of it is kept until it is unloaded.
+ *   A copy of it is kept until it is unloaded, unless the frontend keeps the data around, as
+ *   it tells with `persistent_data` of RETRO_ENVIRONMENT_GET_GAME_INFO_EXT.
  * - The path of the content, when it is an archive or a directory.
  * - The directory that the path of the content is in, when it is any other file, so that the
  *   file and what is next to it can be read by name.
@@ -696,10 +697,10 @@ static void libretro_physfs_free_data(void* data) {
  *
  * @param name The path to mount, or the name that the data goes by.
  * @param mountPoint Where in the PhysFS tree to mount it. NULL is the root.
- * @param data The data of an archive to mount instead of the path, which PhysFS frees with
- *             LIBRETRO_PHYSFS_FREE() when it unmounts it. NULL to mount the path.
+ * @param data The data of an archive to mount instead of the path. NULL to mount the path.
+ * @param del What PhysFS frees the data with when it unmounts it. NULL to leave it be.
  */
-static bool libretro_physfs_mount(const char* name, const char* mountPoint, void* data, size_t size) {
+static bool libretro_physfs_mount(const char* name, const char* mountPoint, const void* data, size_t size, void (*del)(void*)) {
     // What is mounted already wasn't mounted here, so it is not for unloading to unmount.
     // PhysFS reports it as mounted without looking at it, which would leave data with no owner.
     if (PHYSFS_getMountPoint(name) != NULL) {
@@ -713,7 +714,7 @@ static bool libretro_physfs_mount(const char* name, const char* mountPoint, void
     }
 
     int result = data != NULL
-        ? PHYSFS_mountMemory(data, (PHYSFS_uint64)size, libretro_physfs_free_data, name, mountPoint, 1)
+        ? PHYSFS_mountMemory(data, (PHYSFS_uint64)size, del, name, mountPoint, 1)
         : PHYSFS_mount(name, mountPoint, 1);
     if (result == 0) {
         LIBRETRO_PHYSFS_FREE(mounted);
@@ -729,8 +730,15 @@ static bool libretro_physfs_mount(const char* name, const char* mountPoint, void
 
 /**
  * Mounts the data of an archive as the root of the PhysFS tree.
+ *
+ * @param persistent Whether the frontend keeps the data around until the content is unloaded.
  */
-static bool libretro_physfs_mount_data(const void* data, size_t size, const char* name) {
+static bool libretro_physfs_mount_data(const void* data, size_t size, const char* name, bool persistent) {
+    // Data that is kept around is read from where it is.
+    if (persistent) {
+        return libretro_physfs_mount(name, NULL, data, size, NULL);
+    }
+
     // Have PhysFS look at the data as it is first, so that data that isn't an archive, however
     // large, never gets copied.
     if (PHYSFS_getMountPoint(name) != NULL || PHYSFS_mountMemory(data, (PHYSFS_uint64)size, NULL, name, NULL, 1) == 0) {
@@ -747,7 +755,7 @@ static bool libretro_physfs_mount_data(const void* data, size_t size, const char
 
     // PhysFS only takes ownership of the copy once it is mounted.
     memcpy(copy, data, size);
-    if (!libretro_physfs_mount(name, NULL, copy, size)) {
+    if (!libretro_physfs_mount(name, NULL, copy, size, libretro_physfs_free_data)) {
         LIBRETRO_PHYSFS_FREE(copy);
         return false;
     }
@@ -784,7 +792,7 @@ static bool libretro_physfs_mount_directory_of(const char* path) {
 
     // The directory of a file that isn't there may well be, which doesn't make it the content.
     // It stays mounted for a failed load to unmount, along with the rest.
-    bool mounted = libretro_physfs_mount(directory, NULL, NULL, 0) && PHYSFS_exists(name) != 0;
+    bool mounted = libretro_physfs_mount(directory, NULL, NULL, 0, NULL) && PHYSFS_exists(name) != 0;
     LIBRETRO_PHYSFS_FREE(directory);
     return mounted;
 }
@@ -793,9 +801,13 @@ static bool libretro_physfs_mount_directory_of(const char* path) {
  * Asks the frontend whether it gave the data of the content, which it does unless the core asks
  * for the full path, by its retro_get_system_info() or an override of it for the extension.
  *
- * @return True when the frontend told, with needFullpath set. False when it can't tell.
+ * @param persistentData Set to whether the frontend keeps the data around until the content is
+ *                       unloaded, rather than only until retro_load_game() returns.
+ *
+ * @return True when the frontend told, with needFullpath and persistentData set. False when it
+ *         can't tell.
  */
-static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const struct retro_game_info* game, bool* needFullpath) {
+static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const struct retro_game_info* game, bool* needFullpath, bool* persistentData) {
 #ifdef RETRO_ENVIRONMENT_GET_GAME_INFO_EXT
     const struct retro_game_info_ext* ext = NULL;
     if (environ_cb == NULL || !environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext) || ext == NULL) {
@@ -806,12 +818,14 @@ static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const 
     // one. Its data is the same as what was given, or its path when there is no data.
     if (ext->data != NULL ? ext->data == game->data : (ext->full_path != NULL && game->path != NULL && strcmp(ext->full_path, game->path) == 0)) {
         *needFullpath = ext->data == NULL;
+        *persistentData = ext->data != NULL && ext->persistent_data;
         return true;
     }
 #else
     (void)environ_cb;
     (void)game;
     (void)needFullpath;
+    (void)persistentData;
 #endif
     return false;
 }
@@ -825,7 +839,8 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     // leave anything at all in its place when it does. When the frontend can't tell which, the
     // core is the one that knows.
     bool needFullpath;
-    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath)) {
+    bool persistentData = false;
+    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath, &persistentData)) {
         struct retro_system_info system;
         memset(&system, 0, sizeof(system));
         retro_get_system_info(&system);
@@ -852,8 +867,8 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     // The data may be an archive, which goes by the path for PhysFS to tell what kind of
     // archive it is. PhysFS mounts archives and directories from the path. What is left is a
     // file that isn't an archive.
-    if (!(hasData && libretro_physfs_mount_data(game->data, game->size, hasPath ? game->path : "content"))
-            && !(hasPath && libretro_physfs_mount(game->path, NULL, NULL, 0))
+    if (!(hasData && libretro_physfs_mount_data(game->data, game->size, hasPath ? game->path : "content", persistentData))
+            && !(hasPath && libretro_physfs_mount(game->path, NULL, NULL, 0, NULL))
             && !(hasPath && libretro_physfs_mount_directory_of(game->path))) {
         libretro_physfs_unload_game();
         return false;
@@ -877,7 +892,7 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_c
     for (size_t i = 0; environ_cb != NULL && i < sizeof(directories) / sizeof(directories[0]); i++) {
         const char* directory = NULL;
         if (environ_cb(directories[i].command, &directory) && directory != NULL && directory[0] != '\0') {
-            libretro_physfs_mount(directory, directories[i].mountPoint, NULL, 0);
+            libretro_physfs_mount(directory, directories[i].mountPoint, NULL, 0, NULL);
         }
     }
 
