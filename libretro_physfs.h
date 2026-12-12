@@ -114,10 +114,12 @@ extern "C" {
  * - The core assets directory as "assets".
  * - The playlist directory as "playlists".
  *
- * What the frontend gives is up to the core's retro_get_system_info(), which this calls to
- * find out: the data of the content without `need_fullpath`, where the path may be missing,
- * and the path with it, where the data is left alone. Set `block_extract` either way, to keep
- * the frontend from extracting an archive.
+ * What the frontend gives is up to the core's `need_fullpath`: the data of the content without
+ * it, where the path may be missing, and the path with it, where the data is left alone. This
+ * asks the frontend with RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, which takes the overrides of
+ * RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE into account, and calls retro_get_system_info()
+ * when the frontend can't tell. Set `block_extract` either way, to keep the frontend from
+ * extracting an archive.
  *
  * PhysFS is initialized when it isn't already. It can be initialized ahead of this, to set it
  * up some other way, and is then left for the core to deinitialize.
@@ -787,19 +789,51 @@ static bool libretro_physfs_mount_directory_of(const char* path) {
     return mounted;
 }
 
+/**
+ * Asks the frontend whether it gave the data of the content, which it does unless the core asks
+ * for the full path, by its retro_get_system_info() or an override of it for the extension.
+ *
+ * @return True when the frontend told, with needFullpath set. False when it can't tell.
+ */
+static bool libretro_physfs_need_fullpath(retro_environment_t environ_cb, const struct retro_game_info* game, bool* needFullpath) {
+#ifdef RETRO_ENVIRONMENT_GET_GAME_INFO_EXT
+    const struct retro_game_info_ext* ext = NULL;
+    if (environ_cb == NULL || !environ_cb(RETRO_ENVIRONMENT_GET_GAME_INFO_EXT, &ext) || ext == NULL) {
+        return false;
+    }
+
+    // From retro_load_game_special(), it is the first of the contents, which may not be this
+    // one. Its data is the same as what was given, or its path when there is no data.
+    if (ext->data != NULL ? ext->data == game->data : (ext->full_path != NULL && game->path != NULL && strcmp(ext->full_path, game->path) == 0)) {
+        *needFullpath = ext->data == NULL;
+        return true;
+    }
+#else
+    (void)environ_cb;
+    (void)game;
+    (void)needFullpath;
+#endif
+    return false;
+}
+
 LIBRETRO_PHYSFS_API bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game) {
     if (game == NULL) {
         return false;
     }
 
     // The frontend only gives data when the core doesn't ask for the full path, and is free to
-    // leave anything at all in its place when it does. The core is the one that knows.
-    struct retro_system_info system;
-    memset(&system, 0, sizeof(system));
-    retro_get_system_info(&system);
+    // leave anything at all in its place when it does. When the frontend can't tell which, the
+    // core is the one that knows.
+    bool needFullpath;
+    if (!libretro_physfs_need_fullpath(environ_cb, game, &needFullpath)) {
+        struct retro_system_info system;
+        memset(&system, 0, sizeof(system));
+        retro_get_system_info(&system);
+        needFullpath = system.need_fullpath;
+    }
 
     bool hasPath = game->path != NULL && game->path[0] != '\0';
-    bool hasData = !system.need_fullpath && game->data != NULL && game->size > 0;
+    bool hasData = !needFullpath && game->data != NULL && game->size > 0;
     if (!hasPath && !hasData) {
         return false;
     }
