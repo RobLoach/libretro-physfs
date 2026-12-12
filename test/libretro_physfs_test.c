@@ -385,6 +385,19 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     check_file(vfs, "./hello.txt", HELLO);
     libretro_physfs_unload_game();
 
+    // Data that the frontend keeps around is read from where it is, rather than copied, so
+    // clearing it clears the archive.
+    ext.persistent_data = true;
+    CHECK(libretro_physfs_load_game(environment_with_game_info_ext, &game) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    memset(data, 0, game.size);
+    CHECK(vfs->open("./sub/nested.txt", RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE) == NULL);
+    libretro_physfs_unload_game();
+    ext.persistent_data = false;
+    archive = fopen("resources/resources.zip", "rb");
+    CHECK(fread(data, 1, 65536, archive) == game.size);
+    fclose(archive);
+
     // Without the data, whatever is in its place is left alone.
     ext.data = NULL;
     ext.size = 0;

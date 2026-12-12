@@ -67,7 +67,7 @@ void retro_unload_game(void) {
 
 | Content | Mounted |
 | --- | --- |
-| The data of an archive that PhysFS supports, such as a zip file | The archive, from a copy of the data that is kept until the content is unloaded. |
+| The data of an archive that PhysFS supports, such as a zip file | The archive, from a copy of the data that is kept until the content is unloaded. When the frontend keeps the data around itself, as `RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE` can ask with `persistent_data`, it is read from where it is instead. |
 | A path to an archive, such as `game.zip` | The archive, so `./hello.txt` is the `hello.txt` inside of it. |
 | A path to a directory, such as `game/` | The directory. |
 | A path to any other file, such as `game/main.lua` | The directory that the file is in, so `./main.lua` is the file, and what is next to it can be read too. |
