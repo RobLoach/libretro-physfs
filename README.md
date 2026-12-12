@@ -82,6 +82,8 @@ What the frontend gives is up to the core's `need_fullpath`. `libretro_physfs_lo
 
 `libretro_physfs_load_game()` initializes PhysFS, and `libretro_physfs_unload_game()` deinitializes it. To set PhysFS up some other way, call `PHYSFS_init()` ahead of loading. Unloading then only unmounts what loading mounted, and leaves PhysFS for the core to deinitialize.
 
+PhysFS refuses to unmount what still has a file open. `libretro_physfs_unload_game()` then returns `false` and keeps track of what is left, so calling it again once the file is closed finishes the job.
+
 ### Without retro_load_game()
 
 When something else has the content at hand, such as a framework that wraps `retro_load_game()`, mount it from its path or its data with `libretro_physfs_load_content()`. It does the same as `libretro_physfs_load_game()`, trying the data first, and copying it.
@@ -126,7 +128,7 @@ if (libretro_physfs_vfs_interface_info(&info)) {
 ``` c
 bool libretro_physfs_load_game(retro_environment_t environ_cb, const struct retro_game_info* game);
 bool libretro_physfs_load_content(retro_environment_t environ_cb, const char* path, const void* data, size_t size);
-void libretro_physfs_unload_game(void);
+bool libretro_physfs_unload_game(void);
 struct retro_vfs_interface* libretro_physfs_vfs_interface(void);
 bool libretro_physfs_vfs_interface_info(struct retro_vfs_interface_info* info);
 ```

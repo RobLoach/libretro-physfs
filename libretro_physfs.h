@@ -174,11 +174,15 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t enviro
  * PhysFS is deinitialized when it was libretro_physfs_load_game() that initialized it, and is
  * left with its other mounts otherwise.
  *
- * Call it from retro_unload_game(), once every file and directory is closed.
+ * Call it from retro_unload_game(), once every file and directory is closed. PhysFS refuses to
+ * unmount what still has a file open, so that is kept track of, for a later call to try again.
+ *
+ * @return True when everything was unmounted. False when something is still mounted, as a file
+ *         in it is still open.
  *
  * @see libretro_physfs_load_game()
  */
-LIBRETRO_PHYSFS_API void libretro_physfs_unload_game(void);
+LIBRETRO_PHYSFS_API bool libretro_physfs_unload_game(void);
 
 /**
  * Gets the read-only libretro VFS interface whose calls are served by PhysFS.
@@ -992,22 +996,27 @@ LIBRETRO_PHYSFS_API bool libretro_physfs_load_content(retro_environment_t enviro
     return libretro_physfs_load(environ_cb, path, data, size, false);
 }
 
-LIBRETRO_PHYSFS_API void libretro_physfs_unload_game(void) {
-    // Deinitializing PhysFS unmounts everything. When it isn't this library's to deinitialize,
-    // only what was mounted here goes.
-    while (libretro_physfs_mounts != NULL) {
-        libretro_physfs_mounted* mounted = libretro_physfs_mounts;
-        libretro_physfs_mounts = mounted->next;
-        if (!libretro_physfs_initialized) {
-            PHYSFS_unmount(mounted->name);
+LIBRETRO_PHYSFS_API bool libretro_physfs_unload_game(void) {
+    // PhysFS refuses to unmount what still has a file open, which is kept for a later call to
+    // try again. Everything is gone already when PhysFS was deinitialized by someone else.
+    libretro_physfs_mounted** link = &libretro_physfs_mounts;
+    while (*link != NULL) {
+        libretro_physfs_mounted* mounted = *link;
+        if (PHYSFS_isInit() != 0 && PHYSFS_unmount(mounted->name) == 0) {
+            link = &mounted->next;
+            continue;
         }
+
+        *link = mounted->next;
         LIBRETRO_PHYSFS_FREE(mounted);
     }
 
-    if (libretro_physfs_initialized) {
-        PHYSFS_deinit();
+    // PhysFS is deinitialized once nothing is left, when it is this library's to deinitialize.
+    if (libretro_physfs_initialized && libretro_physfs_mounts == NULL && (PHYSFS_isInit() == 0 || PHYSFS_deinit() != 0)) {
         libretro_physfs_initialized = false;
     }
+
+    return libretro_physfs_mounts == NULL && !libretro_physfs_initialized;
 }
 
 #ifdef __cplusplus

@@ -490,7 +490,39 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     CHECK(PHYSFS_isInit() == 0);
 
     // Unloading what was never loaded is harmless.
-    libretro_physfs_unload_game();
+    CHECK(libretro_physfs_unload_game() == true);
+
+    // PhysFS refuses to unmount content that a file is open in, which is left mounted, for
+    // unloading again once the file is closed.
+    CHECK(load_game(environment, "resources/resources.zip") == true);
+    struct retro_vfs_file_handle* held = vfs->open("./hello.txt", RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+    CHECK(held != NULL);
+    CHECK(libretro_physfs_unload_game() == false);
+    CHECK(PHYSFS_isInit() != 0);
+    check_file(vfs, "./hello.txt", HELLO);
+    CHECK(vfs->close(held) == 0);
+    CHECK(libretro_physfs_unload_game() == true);
+    CHECK(PHYSFS_isInit() == 0);
+
+    // The same goes for PhysFS that was initialized ahead of loading, where the rest of what
+    // was loaded is unmounted already.
+    CHECK(PHYSFS_init((const char*)(uintptr_t)environment_with_directories) != 0);
+    CHECK(load_game(environment_with_directories, "resources/resources.zip") == true);
+    held = vfs->open("./hello.txt", RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+    CHECK(held != NULL);
+    CHECK(libretro_physfs_unload_game() == false);
+    CHECK(PHYSFS_exists("saves") == 0);
+    check_file(vfs, "./hello.txt", HELLO);
+    CHECK(vfs->close(held) == 0);
+    CHECK(libretro_physfs_unload_game() == true);
+    CHECK(PHYSFS_exists("hello.txt") == 0);
+    CHECK(PHYSFS_isInit() != 0);
+    CHECK(PHYSFS_deinit() != 0);
+
+    // PhysFS that was deinitialized by someone else has nothing left to unmount.
+    CHECK(load_game(environment, "resources/resources.zip") == true);
+    CHECK(PHYSFS_deinit() != 0);
+    CHECK(libretro_physfs_unload_game() == true);
 }
 
 static void test_read(struct retro_vfs_interface* vfs) {
