@@ -204,9 +204,13 @@ static void test_interface_info(void) {
 #else
     CHECK(vfs->stat == NULL);
 #endif
+#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
+    CHECK(vfs->stat_64 != NULL);
+#else
+    CHECK(vfs->stat_64 == NULL);
+#endif
 
     // Anything newer than what is provided is left out, rather than pointing somewhere.
-    CHECK(vfs->stat_64 == NULL);
     CHECK(vfs->copy_begin == NULL);
     CHECK(vfs->read_at == NULL);
     CHECK(vfs->write_at == NULL);
@@ -657,7 +661,21 @@ static void test_stat(struct retro_vfs_interface* vfs) {
     CHECK(vfs->stat("", NULL) == 0);
     CHECK(vfs->stat("..", NULL) == 0);
 
-
+#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
+    // The same goes for the 64-bit size.
+    int64_t size64 = -1;
+    CHECK(vfs->stat_64("./hello.txt", &size64) == STAT_VALID);
+    CHECK(size64 == HELLO_SIZE);
+    CHECK(vfs->stat_64("./hello.txt", NULL) == STAT_VALID);
+    size64 = -1;
+    CHECK(vfs->stat_64("./sub", &size64) == (STAT_VALID | RETRO_VFS_STAT_IS_DIRECTORY));
+    CHECK(size64 == 0);
+    size64 = -1;
+    CHECK(vfs->stat_64("./missing.txt", &size64) == 0);
+    CHECK(size64 == -1);
+    CHECK(vfs->stat_64(NULL, NULL) == 0);
+    CHECK(vfs->stat_64("..", NULL) == 0);
+#endif
 }
 
 static void test_directory(struct retro_vfs_interface* vfs) {

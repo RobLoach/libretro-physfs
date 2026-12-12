@@ -31,7 +31,7 @@
 *
 *   CONFIGURATION:
 *       LIBRETRO_PHYSFS_VFS_VERSION
-*           The libretro VFS API version to provide, from 1 to 3. Defaults to 3. Lower it when
+*           The libretro VFS API version to provide, from 1 to 4. Defaults to 4. Lower it when
 *           the libretro.h in use is too old to have the newer retro_vfs_interface fields.
 *       LIBRETRO_PHYSFS_LIBRETRO_H
 *           The libretro header to include. Defaults to "libretro.h".
@@ -91,11 +91,11 @@
  * this when building against a libretro.h that predates the newer ones.
  */
 #ifndef LIBRETRO_PHYSFS_VFS_VERSION
-#define LIBRETRO_PHYSFS_VFS_VERSION 3
+#define LIBRETRO_PHYSFS_VFS_VERSION 4
 #endif
 
-#if LIBRETRO_PHYSFS_VFS_VERSION < 1 || LIBRETRO_PHYSFS_VFS_VERSION > 3
-    #error "LIBRETRO_PHYSFS_VFS_VERSION must be between 1 and 3"
+#if LIBRETRO_PHYSFS_VFS_VERSION < 1 || LIBRETRO_PHYSFS_VFS_VERSION > 4
+    #error "LIBRETRO_PHYSFS_VFS_VERSION must be between 1 and 4"
 #endif
 
 #ifdef __cplusplus
@@ -573,6 +573,17 @@ static int RETRO_CALLCONV libretro_physfs_vfs_stat(const char* path, int32_t* si
     return flags;
 }
 
+#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
+static int RETRO_CALLCONV libretro_physfs_vfs_stat_64(const char* path, int64_t* size) {
+    PHYSFS_Stat stat;
+    if (!libretro_physfs_stat(path, &stat)) {
+        return 0;
+    }
+
+    return libretro_physfs_stat_flags(&stat, size);
+}
+#endif  // LIBRETRO_PHYSFS_VFS_VERSION >= 4
+
 static int RETRO_CALLCONV libretro_physfs_vfs_mkdir(const char* dir) {
     (void)dir;
     return libretro_physfs_read_only();
@@ -706,6 +717,9 @@ LIBRETRO_PHYSFS_API struct retro_vfs_interface* libretro_physfs_vfs_interface(vo
     vfs.dirent_get_name = libretro_physfs_vfs_dirent_get_name;
     vfs.dirent_is_dir = libretro_physfs_vfs_dirent_is_dir;
     vfs.closedir = libretro_physfs_vfs_closedir;
+#endif
+#if LIBRETRO_PHYSFS_VFS_VERSION >= 4
+    vfs.stat_64 = libretro_physfs_vfs_stat_64;
 #endif
 
     return &vfs;

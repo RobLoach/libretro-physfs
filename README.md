@@ -135,12 +135,12 @@ bool libretro_physfs_vfs_interface_info(struct retro_vfs_interface_info* info);
 
 ## The VFS interface
 
-It provides VFS API v1 to v3, read-only.
+It provides VFS API v1 to v4, read-only.
 
 | Calls | Behavior |
 | --- | --- |
 | `open`, `close`, `get_path`, `size`, `tell`, `seek`, `read` | Read a file. `open` only takes `RETRO_VFS_FILE_ACCESS_READ`. |
-| `stat` | Describe a file or directory. The size is 32-bit, so a file over 2 GB is reported as 2 GB. `size` on an open file gives the real one. |
+| `stat`, `stat_64` | Describe a file or directory. The size from `stat` is 32-bit, so a file over 2 GB is reported as 2 GB. `stat_64` gives the real one. |
 | `opendir`, `readdir`, `dirent_get_name`, `dirent_is_dir`, `closedir` | List a directory. `.` and `..` are never listed. Without `include_hidden`, names with a leading `.` are left out. |
 | `write`, `truncate`, `remove`, `rename`, `mkdir` | Always fail, with `PHYSFS_ERR_READ_ONLY`. |
 
@@ -154,7 +154,7 @@ Define these before including `libretro_physfs.h` to change how it behaves.
 
 | Define | Default | Description |
 | --- | --- | --- |
-| `LIBRETRO_PHYSFS_VFS_VERSION` | `3` | The VFS API version to provide, from `1` to `3`. `libretro.h` has no version macro, so lower this when building against one that is too old to have the newer `retro_vfs_interface` fields. |
+| `LIBRETRO_PHYSFS_VFS_VERSION` | `4` | The VFS API version to provide, from `1` to `4`. `libretro.h` has no version macro, so lower this when building against one that is too old to have the newer `retro_vfs_interface` fields. |
 | `LIBRETRO_PHYSFS_LIBRETRO_H` | `"libretro.h"` | The libretro header to include. |
 | `LIBRETRO_PHYSFS_PHYSFS_H` | `"physfs.h"` | The PhysFS header that the implementation includes. |
 | `LIBRETRO_PHYSFS_API` | empty | Prefix for the function declarations and definitions, such as `static`. |
