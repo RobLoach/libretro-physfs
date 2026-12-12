@@ -74,7 +74,7 @@ void retro_unload_game(void) {
 
 How PhysFS opens paths is up to how it is built. See [PhysFS for libretro](#physfs-for-libretro).
 
-What the frontend gives is up to the core's `retro_get_system_info()`, which `libretro_physfs_load_game()` calls to find out whether there is data to look at:
+What the frontend gives is up to the core's `need_fullpath`. `libretro_physfs_load_game()` asks the frontend with `RETRO_ENVIRONMENT_GET_GAME_INFO_EXT`, which takes any `RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE` into account, and calls `retro_get_system_info()` when the frontend can't tell:
 
 - Without `need_fullpath`, as above, the frontend loads the whole content into memory, and that data is what gets mounted. It doesn't have to give a path at all, so only archives are sure to load.
 - With `need_fullpath`, the frontend gives the path, and the data is left alone. The archive is then read from disk as it is needed, and a directory or any other file can be loaded too.

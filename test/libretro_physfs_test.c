@@ -95,6 +95,21 @@ static bool RETRO_CALLCONV environment_with_directories(unsigned cmd, void* data
 }
 
 /**
+ * The extended information of the content that the frontend has, as given by the environment
+ * callback below. NULL for a frontend that has none.
+ */
+static struct retro_game_info_ext* game_info_ext = NULL;
+
+static bool RETRO_CALLCONV environment_with_game_info_ext(unsigned cmd, void* data) {
+    if (cmd == RETRO_ENVIRONMENT_GET_GAME_INFO_EXT) {
+        *(const struct retro_game_info_ext**)data = game_info_ext;
+        return game_info_ext != NULL;
+    }
+
+    return environment(cmd, data);
+}
+
+/**
  * The core's side of the libretro API, which is asked whether the frontend was to give the
  * path of the content, or its data.
  */
@@ -353,6 +368,46 @@ static void test_load_game(struct retro_vfs_interface* vfs) {
     CHECK(libretro_physfs_load_game(environment, &game) == true);
     check_file(vfs, "./sub/nested.txt", "nested\n");
     libretro_physfs_unload_game();
+
+    // A frontend with extended information tells whether it gave the data, which a content
+    // info override may have it do or not, whatever retro_get_system_info() says.
+    struct retro_game_info_ext ext;
+    memset(&ext, 0, sizeof(ext));
+    game_info_ext = &ext;
+    archive = fopen("resources/resources.zip", "rb");
+    CHECK(fread(data, 1, 65536, archive) == game.size);
+    fclose(archive);
+    ext.data = data;
+    ext.size = game.size;
+    game.path = NULL;
+    need_fullpath = true;
+    CHECK(libretro_physfs_load_game(environment_with_game_info_ext, &game) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+
+    // Without the data, whatever is in its place is left alone.
+    ext.data = NULL;
+    ext.size = 0;
+    ext.full_path = "resources/resources.zip";
+    untouched.path = "resources/resources.zip";
+    need_fullpath = false;
+    CHECK(libretro_physfs_load_game(environment_with_game_info_ext, &untouched) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+
+    // Information of other content, as from retro_load_game_special(), is no help, which
+    // leaves retro_get_system_info() to tell.
+    ext.full_path = "resources/sub";
+    need_fullpath = true;
+    CHECK(libretro_physfs_load_game(environment_with_game_info_ext, &untouched) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+    need_fullpath = false;
+    CHECK(libretro_physfs_load_game(environment_with_game_info_ext, &game) == true);
+    check_file(vfs, "./hello.txt", HELLO);
+    libretro_physfs_unload_game();
+    game_info_ext = NULL;
+
     free(data);
     need_fullpath = true;
 
